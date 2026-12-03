@@ -1,0 +1,1360 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+    <title>鋼の年金術師 - 3Dボクセルアクション</title>
+    <script src="https://cdn.tailwindcss.com"></script>
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
+    <link href="https://fonts.googleapis.com/css2?family=M+PLUS+Rounded+1c:wght@700;900&display=swap" rel="stylesheet">
+    <style>
+        body, html {
+            margin: 0;
+            padding: 0;
+            width: 100%;
+            height: 100%;
+            overflow: hidden;
+            font-family: 'M PLUS Rounded 1c', sans-serif;
+            background-color: #87CEEB;
+            user-select: none;
+            -webkit-user-select: none;
+            touch-action: none;
+        }
+        #game-container {
+            position: relative;
+            width: 100%;
+            height: 100%;
+        }
+        canvas {
+            display: block;
+            width: 100%;
+            height: 100%;
+        }
+        .text-outline {
+            text-shadow: 
+                -2px -2px 0 #1e293b,  
+                 2px -2px 0 #1e293b,
+                -2px  2px 0 #1e293b,
+                 2px  2px 0 #1e293b,
+                 0px  4px 0 #0f172a;
+        }
+        .text-outline-sm {
+            text-shadow: 
+                -1.5px -1.5px 0 #1e293b,  
+                 1.5px -1.5px 0 #1e293b,
+                -1.5px  1.5px 0 #1e293b,
+                 1.5px  1.5px 0 #1e293b,
+                 0px  2px 0 #0f172a;
+        }
+        .btn-3d {
+            transition: transform 0.1s, box-shadow 0.1s;
+            box-shadow: 0 6px 0 #b45309, 0 10px 15px rgba(0,0,0,0.3);
+        }
+        .btn-3d:active {
+            transform: translateY(4px);
+            box-shadow: 0 2px 0 #b45309, 0 4px 8px rgba(0,0,0,0.3);
+        }
+        .dpad-btn {
+            background: rgba(255, 255, 255, 0.35);
+            backdrop-filter: blur(4px);
+            border: 2px solid rgba(255, 255, 255, 0.6);
+            box-shadow: 0 4px 6px rgba(0,0,0,0.2);
+            transition: background 0.1s, transform 0.1s;
+        }
+        .dpad-btn:active {
+            background: rgba(255, 255, 255, 0.7);
+            transform: scale(0.92);
+        }
+        @keyframes float {
+            0%, 100% { transform: translateY(0px) rotate(-1deg); }
+            50% { transform: translateY(-8px) rotate(1deg); }
+        }
+        .animate-float {
+            animation: float 3s ease-in-out infinite;
+        }
+    </style>
+</head>
+<body>
+
+<div id="game-container">
+    <!-- Three.js 描画領域 -->
+    <div id="canvas-wrapper" class="w-full h-full"></div>
+
+    <!-- サウンド切り替えボタン (右上) -->
+    <button id="sound-toggle" class="absolute top-4 right-4 z-30 bg-white/80 hover:bg-white text-slate-800 p-3 rounded-2xl shadow-lg border-2 border-slate-800 transition active:scale-95" title="サウンドON/OFF">
+        <span id="sound-icon" class="text-xl">🔊</span>
+    </button>
+
+    <!-- プレイ中 HUD (左上) -->
+    <div id="hud" class="hidden absolute top-4 left-4 z-20 pointer-events-none flex flex-col gap-2">
+        <div class="bg-slate-900/75 backdrop-blur-sm border-2 border-amber-400 rounded-2xl px-4 py-2 text-white shadow-lg">
+            <div class="flex items-baseline gap-2">
+                <span class="text-xs text-amber-300 font-bold">進んだ歩数</span>
+                <span id="hud-steps" class="text-3xl font-black text-white">0</span>
+                <span class="text-sm font-bold">歩</span>
+            </div>
+            <div class="flex items-baseline gap-2 mt-1 border-t border-slate-700 pt-1">
+                <span class="text-xs text-emerald-300 font-bold">獲得年金</span>
+                <span id="hud-money" class="text-2xl font-black text-yellow-400">0</span>
+                <span class="text-xs font-bold text-yellow-200">万円</span>
+            </div>
+        </div>
+        <div class="bg-slate-900/60 rounded-xl px-3 py-1 text-white text-xs font-bold inline-block self-start border border-slate-600">
+            ハイスコア: <span id="hud-highscore" class="text-amber-300">0</span> pts
+        </div>
+    </div>
+
+    <!-- タイトル画面オーバーレイ -->
+    <div id="title-screen" class="absolute inset-0 z-20 flex flex-col items-center justify-between py-12 px-4 bg-gradient-to-b from-sky-900/30 via-transparent to-slate-900/50">
+        <div class="text-center mt-4 animate-float">
+            <div class="inline-block bg-amber-500 text-slate-900 font-black text-xs sm:text-sm px-3 py-1 rounded-full border-2 border-slate-900 mb-2 shadow">
+                老後の資金は自力で稼げ！
+            </div>
+            <h1 class="text-5xl sm:text-7xl font-black text-amber-400 text-outline tracking-wider leading-tight">
+                鋼の<br class="sm:hidden">年金術師
+            </h1>
+            <p class="text-white font-bold text-sm sm:text-base mt-2 text-outline-sm">
+                〜 1万円札を拾い集め、過酷な町内を生き抜け！ 〜
+            </p>
+        </div>
+
+        <div class="flex flex-col items-center gap-4 mb-6">
+            <button id="start-btn" class="btn-3d bg-gradient-to-b from-amber-400 to-amber-500 hover:from-amber-300 hover:to-amber-400 text-slate-900 font-black text-2xl sm:text-3xl px-10 py-4 rounded-3xl border-4 border-slate-900 cursor-pointer">
+                ゲームスタート
+            </button>
+            <div class="bg-slate-900/75 text-white text-xs sm:text-sm px-4 py-2 rounded-xl border border-slate-600 text-center">
+                <p>PC: <span class="text-amber-300 font-bold">矢印キー / WASD</span> で移動・<span class="text-amber-300 font-bold">スペース</span> で開始</p>
+                <p class="mt-0.5">スマホ: <span class="text-amber-300 font-bold">スワイプ / 画面下の十字キー</span> で操作</p>
+            </div>
+        </div>
+    </div>
+
+    <!-- ゲームオーバー画面オーバーレイ -->
+    <div id="gameover-screen" class="hidden absolute inset-0 z-30 flex items-center justify-center p-4 bg-slate-950/75 backdrop-blur-sm">
+        <div class="bg-amber-50 border-4 border-slate-900 rounded-3xl max-w-md w-full p-6 text-center shadow-2xl transform transition-all">
+            <h2 class="text-4xl sm:text-5xl font-black text-red-600 mb-5 tracking-wider">
+                GAME OVER
+            </h2>
+
+            <div class="bg-white border-2 border-slate-300 rounded-2xl p-4 mb-5 space-y-2 shadow-inner">
+                <div class="flex justify-between items-center text-slate-700 font-bold">
+                    <span>進んだ距離</span>
+                    <span class="text-xl text-slate-900"><span id="final-steps">0</span> 歩</span>
+                </div>
+                <div class="flex justify-between items-center text-slate-700 font-bold">
+                    <span>拾った札束</span>
+                    <span class="text-xl text-emerald-600"><span id="final-money">0</span> 万円</span>
+                </div>
+                <div class="border-t-2 border-dashed border-slate-300 pt-2 flex justify-between items-center">
+                    <span class="font-black text-slate-800">総合スコア</span>
+                    <span class="text-3xl font-black text-amber-600"><span id="final-score">0</span> pts</span>
+                </div>
+                <div id="new-record-badge" class="hidden bg-yellow-400 text-slate-900 font-black text-xs py-1 rounded-lg border border-slate-900">
+                    🎉 祝・自己ベスト更新！ 🎉
+                </div>
+            </div>
+
+            <button id="retry-btn" class="btn-3d w-full bg-gradient-to-b from-emerald-400 to-emerald-500 hover:from-emerald-300 hover:to-emerald-400 text-slate-900 font-black text-2xl py-3.5 rounded-2xl border-4 border-slate-900 cursor-pointer" style="box-shadow: 0 6px 0 #047857;">
+                リトライ
+            </button>
+        </div>
+    </div>
+
+    <!-- モバイル・マウス用 十字キーコントローラー -->
+    <div id="mobile-controls" class="hidden absolute bottom-5 right-5 z-20 grid grid-cols-3 gap-2 w-36 h-36">
+        <div></div>
+        <button id="btn-up" class="dpad-btn rounded-2xl flex items-center justify-center text-2xl font-black text-slate-900">▲</button>
+        <div></div>
+        <button id="btn-left" class="dpad-btn rounded-2xl flex items-center justify-center text-2xl font-black text-slate-900">◀</button>
+        <button id="btn-down" class="dpad-btn rounded-2xl flex items-center justify-center text-2xl font-black text-slate-900">▼</button>
+        <button id="btn-right" class="dpad-btn rounded-2xl flex items-center justify-center text-2xl font-black text-slate-900">▶</button>
+    </div>
+</div>
+
+<script>
+/**
+ * ============================================================================
+ * 鋼の年金術師 (The Fullmetal Pensioner)
+ * Three.js 3D Voxel Endless Action Game
+ * ============================================================================
+ */
+
+// --- 1. サウンドシステム (Web Audio API) ---
+class SoundManager {
+    constructor() {
+        this.ctx = null;
+        this.enabled = true;
+    }
+
+    init() {
+        if (!this.ctx) {
+            const AudioContext = window.AudioContext || window.webkitAudioContext;
+            this.ctx = new AudioContext();
+        }
+        if (this.ctx.state === 'suspended') {
+            this.ctx.resume();
+        }
+    }
+
+    toggle() {
+        this.enabled = !this.enabled;
+        return this.enabled;
+    }
+
+    playJump() {
+        if (!this.enabled) return;
+        this.init();
+        const now = this.ctx.currentTime;
+        const osc = this.ctx.createOscillator();
+        const gain = this.ctx.createGain();
+        osc.type = 'triangle';
+        osc.frequency.setValueAtTime(220, now);
+        osc.frequency.exponentialRampToValueAtTime(520, now + 0.11);
+        
+        gain.gain.setValueAtTime(0.2, now);
+        gain.gain.exponentialRampToValueAtTime(0.01, now + 0.11);
+        
+        osc.connect(gain);
+        gain.connect(this.ctx.destination);
+        osc.start(now);
+        osc.stop(now + 0.12);
+    }
+
+    playMoney() {
+        if (!this.enabled) return;
+        this.init();
+        const now = this.ctx.currentTime;
+        // チャリーン♪ (2音)
+        [987.77, 1318.51].forEach((freq, idx) => {
+            const osc = this.ctx.createOscillator();
+            const gain = this.ctx.createGain();
+            osc.type = 'square';
+            osc.frequency.setValueAtTime(freq, now + idx * 0.06);
+            
+            gain.gain.setValueAtTime(0.15, now + idx * 0.06);
+            gain.gain.exponentialRampToValueAtTime(0.01, now + idx * 0.06 + 0.18);
+            
+            osc.connect(gain);
+            gain.connect(this.ctx.destination);
+            osc.start(now + idx * 0.06);
+            osc.stop(now + idx * 0.06 + 0.19);
+        });
+    }
+
+    playSplash() {
+        if (!this.enabled) return;
+        this.init();
+        const now = this.ctx.currentTime;
+        const bufferSize = this.ctx.sampleRate * 0.3;
+        const buffer = this.ctx.createBuffer(1, bufferSize, this.ctx.sampleRate);
+        const data = buffer.getChannelData(0);
+        for (let i = 0; i < bufferSize; i++) {
+            data[i] = Math.random() * 2 - 1;
+        }
+        const noise = this.ctx.createBufferSource();
+        noise.buffer = buffer;
+
+        const filter = this.ctx.createBiquadFilter();
+        filter.type = 'lowpass';
+        filter.frequency.setValueAtTime(600, now);
+        filter.frequency.linearRampToValueAtTime(150, now + 0.3);
+
+        const gain = this.ctx.createGain();
+        gain.gain.setValueAtTime(0.3, now);
+        gain.gain.exponentialRampToValueAtTime(0.01, now + 0.3);
+
+        noise.connect(filter);
+        filter.connect(gain);
+        gain.connect(this.ctx.destination);
+        noise.start(now);
+    }
+
+    playCrash() {
+        if (!this.enabled) return;
+        this.init();
+        const now = this.ctx.currentTime;
+        const osc = this.ctx.createOscillator();
+        const gain = this.ctx.createGain();
+        osc.type = 'sawtooth';
+        osc.frequency.setValueAtTime(160, now);
+        osc.frequency.exponentialRampToValueAtTime(40, now + 0.35);
+
+        gain.gain.setValueAtTime(0.35, now);
+        gain.gain.exponentialRampToValueAtTime(0.01, now + 0.35);
+
+        osc.connect(gain);
+        gain.connect(this.ctx.destination);
+        osc.start(now);
+        osc.stop(now + 0.36);
+    }
+
+    playGameOver() {
+        if (!this.enabled) return;
+        this.init();
+        const now = this.ctx.currentTime;
+        const notes = [440, 415.30, 392.00, 349.23];
+        notes.forEach((freq, i) => {
+            const osc = this.ctx.createOscillator();
+            const gain = this.ctx.createGain();
+            osc.type = 'triangle';
+            osc.frequency.setValueAtTime(freq, now + i * 0.16);
+            gain.gain.setValueAtTime(0.2, now + i * 0.16);
+            gain.gain.exponentialRampToValueAtTime(0.01, now + i * 0.16 + 0.25);
+            osc.connect(gain);
+            gain.connect(this.ctx.destination);
+            osc.start(now + i * 0.16);
+            osc.stop(now + i * 0.16 + 0.26);
+        });
+    }
+}
+
+const sound = new SoundManager();
+
+// --- 2. 定数・グローバル設定 ---
+const TILE_SIZE = 10;
+const PLAYABLE_COLS = 11; // -5 〜 +5
+const HALF_COLS = Math.floor(PLAYABLE_COLS / 2);
+const TOTAL_COLS = 25;    // 画面端まで埋めるための幅 (-12 〜 +12)
+
+const COLORS = {
+    grassLight: 0x8bc34a,
+    grassDark: 0x7cb342,
+    road: 0x455a64,
+    roadLine: 0xeceff1,
+    water: 0x29b6f6,
+    sentoTileLight: 0xb2ebf2,
+    sentoTileDark: 0x80deea,
+    tatami: 0xc5e1a5,
+    tatamiBorder: 0x33691e,
+    hospitalTile: 0xf5f7fa,
+    hospitalLine: 0x90caf9,
+    marketTile: 0xffe0b2,
+    marketBorder: 0xfb8c00,
+    skin: 0xffccaa,
+    whiteHair: 0xf5f5f5,
+    vest: 0x6d4c41,
+    shirt: 0xfff8e1,
+    pants: 0x37474f,
+    wood: 0x8d6e63,
+    hinoki: 0xf0d9b5,
+    gold: 0xffd54f,
+    bill: 0xe8d5b7,
+    billBand: 0xd32f2f
+};
+
+// --- 3. 3Dボクセルモデル生成ファクトリー ---
+const matCache = {};
+function getMat(color, roughness = 0.8) {
+    const key = `${color}_${roughness}`;
+    if (!matCache[key]) {
+        matCache[key] = new THREE.MeshLambertMaterial({ color });
+    }
+    return matCache[key];
+}
+
+function createBox(w, h, d, color, x = 0, y = 0, z = 0, castShadow = true) {
+    const geo = new THREE.BoxGeometry(w, h, d);
+    const mesh = new THREE.Mesh(geo, getMat(color));
+    mesh.position.set(x, y, z);
+    mesh.castShadow = castShadow;
+    mesh.receiveShadow = true;
+    return mesh;
+}
+
+// 主人公：おじいちゃんボクセルモデル
+function createGrandpaMesh() {
+    const group = new THREE.Group();
+
+    // 足（左右）
+    const leftLeg = createBox(1.8, 2.2, 2.0, COLORS.pants, -1.3, 1.1, 0);
+    const rightLeg = createBox(1.8, 2.2, 2.0, COLORS.pants, 1.3, 1.1, 0);
+    group.add(leftLeg, rightLeg);
+
+    // 胴体（シャツ＋茶色のチョッキ）
+    const body = createBox(4.8, 4.2, 3.4, COLORS.vest, 0, 4.3, 0);
+    const shirtFront = createBox(2.0, 3.8, 0.3, COLORS.shirt, 0, 4.4, 1.65);
+    group.add(body, shirtFront);
+
+    // 腕（左右）
+    const leftArm = createBox(1.4, 3.4, 1.6, COLORS.shirt, -3.1, 4.4, 0);
+    const rightArm = createBox(1.4, 3.4, 1.6, COLORS.shirt, 3.1, 4.4, 0);
+    group.add(leftArm, rightArm);
+
+    // 杖（右手に持つ）
+    const caneShaft = createBox(0.5, 5.2, 0.5, 0x4e342e, 3.5, 2.6, 1.2);
+    const caneHandle = createBox(0.6, 0.6, 1.8, 0x4e342e, 3.5, 5.2, 1.6);
+    group.add(caneShaft, caneHandle);
+
+    // 頭
+    const head = createBox(4.4, 4.2, 4.2, COLORS.skin, 0, 8.5, 0);
+    group.add(head);
+
+    // 白髪（サイド・後ろ・ちょっと頭頂部）
+    const hairBack = createBox(4.8, 3.2, 1.2, COLORS.whiteHair, 0, 8.8, -1.8);
+    const hairLeft = createBox(0.8, 2.6, 3.6, COLORS.whiteHair, -2.3, 8.8, -0.3);
+    const hairRight = createBox(0.8, 2.6, 3.6, COLORS.whiteHair, 2.3, 8.8, -0.3);
+    group.add(hairBack, hairLeft, hairRight);
+
+    // 立派な白ヒゲ
+    const mustache = createBox(2.8, 0.9, 0.8, COLORS.whiteHair, 0, 7.2, 2.2);
+    group.add(mustache);
+
+    // 丸メガネ
+    const glassL = createBox(1.4, 1.2, 0.4, 0x263238, -1.1, 8.6, 2.15);
+    const glassR = createBox(1.4, 1.2, 0.4, 0x263238, 1.1, 8.6, 2.15);
+    const lensL = createBox(0.9, 0.7, 0.45, 0xe0f7fa, -1.1, 8.6, 2.18);
+    const lensR = createBox(0.9, 0.7, 0.45, 0xe0f7fa, 1.1, 8.6, 2.18);
+    const bridge = createBox(0.8, 0.3, 0.4, 0x263238, 0, 8.7, 2.15);
+    group.add(glassL, glassR, lensL, lensR, bridge);
+
+    return group;
+}
+
+// 収集アイテム：1万円札の札束（帯封付き）
+function createMoneyStackMesh() {
+    const group = new THREE.Group();
+    // 札束本体
+    const stack = createBox(4.8, 2.2, 2.8, COLORS.bill, 0, 2.2, 0);
+    // 緑がかったお札の模様ライン
+    const print1 = createBox(4.9, 0.4, 2.9, 0xa5d6a7, 0, 2.8, 0);
+    const print2 = createBox(4.9, 0.4, 2.9, 0xa5d6a7, 0, 1.6, 0);
+    // 赤い帯封
+    const band = createBox(1.2, 2.35, 3.0, COLORS.billBand, 0, 2.2, 0);
+    group.add(stack, print1, print2, band);
+    return group;
+}
+
+// 歩道障害物：盆栽・ゲートボール・ベンチ・湯呑み
+function createParkObstacleMesh(type) {
+    const group = new THREE.Group();
+    if (type === 'bonsai') {
+        // 鉢
+        const pot = createBox(5.5, 2.5, 5.5, 0x3e2723, 0, 1.25, 0);
+        // 幹
+        const trunk = createBox(1.6, 4.0, 1.6, 0x5d4037, 0, 4.2, 0);
+        // 松の葉（段々）
+        const leaf1 = createBox(6.5, 2.0, 6.5, 0x2e7d32, -0.5, 6.5, 0);
+        const leaf2 = createBox(4.5, 1.8, 4.5, 0x388e3c, 0.8, 8.2, 0.3);
+        group.add(pot, trunk, leaf1, leaf2);
+    } else if (type === 'bench') {
+        // 公園のベンチ
+        const leg1 = createBox(1.0, 2.5, 4.5, 0x263238, -3.2, 1.25, 0);
+        const leg2 = createBox(1.0, 2.5, 4.5, 0x263238, 3.2, 1.25, 0);
+        const seat = createBox(8.5, 0.8, 4.5, 0xa1887f, 0, 2.8, 0);
+        const back = createBox(8.5, 3.2, 0.8, 0x8d6e63, 0, 4.6, -1.8);
+        group.add(leg1, leg2, seat, back);
+    } else if (type === 'gateball') {
+        // ゲートボールのゲートと赤玉
+        const postL = createBox(0.7, 5.5, 0.7, 0xffffff, -2.5, 2.75, 0);
+        const postR = createBox(0.7, 5.5, 0.7, 0xffffff, 2.5, 2.75, 0);
+        const topBar = createBox(5.7, 0.7, 0.7, 0xd32f2f, 0, 5.5, 0);
+        const ball = createBox(2.2, 2.2, 2.2, 0xe53935, 0.8, 1.1, 1.5);
+        group.add(postL, postR, topBar, ball);
+    } else {
+        // 巨大湯呑み（茶柱付き）
+        const cup = createBox(5.2, 5.8, 5.2, 0xf5f5f5, 0, 2.9, 0);
+        const pattern = createBox(5.4, 2.0, 5.4, 0x1565c0, 0, 3.2, 0);
+        const tea = createBox(4.4, 0.5, 4.4, 0x558b2f, 0, 5.7, 0);
+        const stalk = createBox(0.4, 2.5, 0.4, 0x33691e, 0, 6.5, 0);
+        group.add(cup, pattern, tea, stalk);
+    }
+    return group;
+}
+
+// 和室・縁側エリアの静的障害物：こたつ・ちゃぶ台・座布団と寝猫・箪笥
+function createTatamiObstacleMesh(type) {
+    const group = new THREE.Group();
+    if (type === 'kotatsu') {
+        // こたつ（布団＋天板＋みかんカゴ）
+        const futon = createBox(8.2, 2.4, 8.2, 0xd84315, 0, 1.2, 0);
+        const top = createBox(7.2, 0.5, 7.2, 0x4e342e, 0, 2.6, 0);
+        const bowl = createBox(2.0, 0.6, 2.0, 0x212121, 0, 3.1, 0);
+        const mikan1 = createBox(0.8, 0.7, 0.8, 0xff9800, -0.3, 3.5, 0.2);
+        const mikan2 = createBox(0.8, 0.7, 0.8, 0xff9800, 0.4, 3.5, -0.2);
+        group.add(futon, top, bowl, mikan1, mikan2);
+    } else if (type === 'chabudai') {
+        // ちゃぶ台＋急須
+        const top = createBox(7.0, 0.7, 7.0, 0x6d4c41, 0, 2.8, 0);
+        const leg1 = createBox(0.7, 2.5, 0.7, 0x4e342e, -2.4, 1.25, -2.4);
+        const leg2 = createBox(0.7, 2.5, 0.7, 0x4e342e, 2.4, 1.25, -2.4);
+        const leg3 = createBox(0.7, 2.5, 0.7, 0x4e342e, -2.4, 1.25, 2.4);
+        const leg4 = createBox(0.7, 2.5, 0.7, 0x4e342e, 2.4, 1.25, 2.4);
+        const teapot = createBox(1.8, 1.5, 1.8, 0x37474f, 0.8, 3.8, 0.5);
+        group.add(top, leg1, leg2, leg3, leg4, teapot);
+    } else if (type === 'cat_cushion') {
+        // 座布団の上で丸くなる三毛猫
+        const cushion = createBox(6.4, 1.0, 6.4, 0x6a1b9a, 0, 0.5, 0);
+        const catBody = createBox(4.0, 2.2, 3.4, 0xffffff, 0, 2.0, 0);
+        const spot1 = createBox(1.8, 2.3, 1.8, 0xff9800, -0.8, 2.05, 0.6);
+        const spot2 = createBox(1.6, 2.3, 1.6, 0x212121, 1.0, 2.05, -0.5);
+        const ear1 = createBox(0.7, 0.8, 0.5, 0xff9800, -1.2, 3.3, 1.0);
+        const ear2 = createBox(0.7, 0.8, 0.5, 0x212121, 1.2, 3.3, 1.0);
+        group.add(cushion, catBody, spot1, spot2, ear1, ear2);
+    } else {
+        // 桐箪笥
+        const chest = createBox(7.8, 7.2, 5.2, 0xd7ccc8, 0, 3.6, 0);
+        const drawer1 = createBox(7.0, 1.8, 0.3, 0xbcaaa4, 0, 5.6, 2.6);
+        const drawer2 = createBox(7.0, 1.8, 0.3, 0xbcaaa4, 0, 3.4, 2.6);
+        const drawer3 = createBox(7.0, 1.8, 0.3, 0xbcaaa4, 0, 1.2, 2.6);
+        group.add(chest, drawer1, drawer2, drawer3);
+    }
+    return group;
+}
+
+// 道路・各種エリアの移動障害物
+function createVehicleMesh(type, dir) {
+    const group = new THREE.Group();
+    if (type === 'senior_car') {
+        // 電動シニアカー＋運転するおじいちゃん
+        const chassis = createBox(8.5, 2.2, 5.2, 0xd32f2f, 0, 1.8, 0);
+        const frontBasket = createBox(2.2, 2.4, 3.8, 0xb0bec5, 3.8, 3.6, 0);
+        const handle = createBox(0.8, 3.2, 3.6, 0x263238, 2.4, 3.8, 0);
+        const seat = createBox(2.4, 3.6, 4.0, 0x212121, -2.2, 4.2, 0);
+        const driverBody = createBox(2.5, 3.2, 3.0, 0x1976d2, -1.2, 4.4, 0);
+        const driverHead = createBox(2.8, 2.8, 2.8, COLORS.skin, -1.0, 7.2, 0);
+        const driverHair = createBox(3.0, 1.5, 3.0, COLORS.whiteHair, -1.0, 8.0, 0);
+        const w1 = createBox(2.0, 2.0, 1.0, 0x111111, 2.8, 1.0, 2.7);
+        const w2 = createBox(2.0, 2.0, 1.0, 0x111111, 2.8, 1.0, -2.7);
+        const w3 = createBox(2.2, 2.2, 1.0, 0x111111, -2.8, 1.1, 2.7);
+        const w4 = createBox(2.2, 2.2, 1.0, 0x111111, -2.8, 1.1, -2.7);
+        group.add(chassis, frontBasket, handle, seat, driverBody, driverHead, driverHair, w1, w2, w3, w4);
+    } else if (type === 'granny_cart') {
+        // シルバーカーを押すおばあちゃん
+        const grannyBody = createBox(3.6, 4.0, 3.6, 0x8e24aa, -1.5, 3.5, 0);
+        const grannyHead = createBox(3.4, 3.4, 3.4, COLORS.skin, -1.2, 7.0, 0);
+        const bunHair = createBox(2.2, 2.2, 2.2, COLORS.whiteHair, -2.8, 8.2, 0);
+        const cartBag = createBox(3.2, 3.8, 3.6, 0x5d4037, 2.2, 3.0, 0);
+        const cartHandle = createBox(2.0, 0.5, 3.6, 0xb0bec5, 0.8, 4.8, 0);
+        group.add(grannyBody, grannyHead, bunHair, cartBag, cartHandle);
+    } else if (type === 'care_van') {
+        // 介護施設送迎バン（大きめ）
+        const body = createBox(16.0, 6.5, 6.8, 0xffffff, 0, 4.4, 0);
+        const stripe = createBox(16.2, 1.6, 7.0, 0x43a047, 0, 3.5, 0);
+        const roof = createBox(15.0, 0.8, 6.2, 0xe0e0e0, 0, 8.0, 0);
+        const windshield = createBox(0.5, 2.8, 5.8, 0x81d4fa, 7.9, 5.5, 0);
+        const w1 = createBox(2.6, 2.6, 1.2, 0x111111, 5.0, 1.3, 3.4);
+        const w2 = createBox(2.6, 2.6, 1.2, 0x111111, 5.0, 1.3, -3.4);
+        const w3 = createBox(2.6, 2.6, 1.2, 0x111111, -5.0, 1.3, 3.4);
+        const w4 = createBox(2.6, 2.6, 1.2, 0x111111, -5.0, 1.3, -3.4);
+        group.add(body, stripe, roof, windshield, w1, w2, w3, w4);
+    } else if (type === 'roomba') {
+        // 暴走ロボット掃除機（ルンバ風）
+        const base = createBox(6.8, 1.8, 6.8, 0x263238, 0, 1.0, 0);
+        const top = createBox(5.6, 0.6, 5.6, 0x455a64, 0, 2.1, 0);
+        const led = createBox(1.4, 0.5, 1.4, 0x00e676, 1.8, 2.4, 0);
+        group.add(base, top, led);
+    } else if (type === 'sento_bucket') {
+        // 温泉・銭湯：滑ってくるケロリン風黄色い風呂桶＋手ぬぐい
+        const bucket = createBox(5.8, 2.6, 5.8, 0xffd600, 0, 1.3, 0);
+        const inner = createBox(4.8, 0.4, 4.8, 0xfbc02d, 0, 2.5, 0);
+        const towel = createBox(3.4, 0.5, 2.4, 0xffffff, 0.4, 2.8, 0);
+        group.add(bucket, inner, towel);
+    } else if (type === 'rubber_duck') {
+        // 温泉・銭湯：巨大アヒル隊長
+        const body = createBox(5.6, 3.4, 4.6, 0xffeb3b, 0, 1.7, 0);
+        const head = createBox(3.4, 3.2, 3.4, 0xffeb3b, 1.5, 4.5, 0);
+        const beak = createBox(1.8, 1.0, 2.2, 0xff6d00, 3.6, 4.0, 0);
+        const eyeL = createBox(0.5, 0.6, 0.5, 0x111111, 2.4, 5.0, 1.6);
+        const eyeR = createBox(0.5, 0.6, 0.5, 0x111111, 2.4, 5.0, -1.6);
+        group.add(body, head, beak, eyeL, eyeR);
+    } else if (type === 'massage_chair') {
+        // 温泉・銭湯：暴走マッサージチェア
+        const base = createBox(7.2, 3.2, 5.6, 0x3e2723, 0, 1.6, 0);
+        const back = createBox(2.6, 6.2, 5.6, 0x4e342e, -2.2, 5.0, 0);
+        const footrest = createBox(2.4, 2.4, 4.8, 0x3e2723, 4.2, 1.2, 0);
+        const pillow = createBox(1.4, 1.8, 3.2, 0xd7ccc8, -0.8, 6.8, 0);
+        group.add(base, back, footrest, pillow);
+    } else if (type === 'wheelchair') {
+        // 病院：高速車椅子
+        const seat = createBox(4.4, 0.8, 4.4, 0x1565c0, 0, 3.0, 0);
+        const back = createBox(0.8, 4.2, 4.4, 0x1565c0, -2.0, 5.2, 0);
+        const wheelL = createBox(4.8, 4.8, 0.7, 0x37474f, -0.5, 2.4, 2.5);
+        const wheelR = createBox(4.8, 4.8, 0.7, 0x37474f, -0.5, 2.4, -2.5);
+        const casterL = createBox(1.6, 1.6, 0.6, 0x263238, 2.4, 0.8, 2.0);
+        const casterR = createBox(1.6, 1.6, 0.6, 0x263238, 2.4, 0.8, -2.0);
+        group.add(seat, back, wheelL, wheelR, casterL, casterR);
+    } else if (type === 'nurse_cart') {
+        // 病院：急ぎ足の看護師さんと回診ワゴン
+        const nurseBody = createBox(3.4, 4.2, 3.4, 0xf8bbd0, -1.8, 3.4, 0);
+        const nurseHead = createBox(3.2, 3.2, 3.2, COLORS.skin, -1.6, 7.0, 0);
+        const cap = createBox(2.2, 1.0, 2.6, 0xffffff, -1.6, 8.9, 0);
+        const wagon = createBox(4.2, 3.8, 4.2, 0xeceff1, 2.2, 2.2, 0);
+        const bottle = createBox(1.2, 2.0, 1.2, 0x4fc3f7, 2.4, 5.0, 0);
+        group.add(nurseBody, nurseHead, cap, wagon, bottle);
+    } else if (type === 'iv_stand') {
+        // 病院：点滴スタンド
+        const base = createBox(4.4, 0.6, 4.4, 0x90a4ae, 0, 0.4, 0);
+        const pole = createBox(0.6, 8.2, 0.6, 0xcfd8dc, 0, 4.4, 0);
+        const bag = createBox(1.6, 2.4, 1.0, 0x81d4fa, 0.8, 7.2, 0);
+        group.add(base, pole, bag);
+    } else if (type === 'shopping_cart') {
+        // 商店街・スーパー：特売カゴ満載のショッピングカート
+        const basket = createBox(5.8, 3.2, 4.4, 0xb0bec5, 0.5, 3.6, 0);
+        const handle = createBox(0.7, 2.2, 4.4, 0xe53935, -2.6, 5.2, 0);
+        const item1 = createBox(2.2, 2.0, 2.2, 0x8bc34a, 1.2, 5.2, 0.6); // キャベツ
+        const item2 = createBox(1.8, 2.4, 1.8, 0xff7043, -0.6, 5.4, -0.6); // 特売肉パック
+        const legF = createBox(4.8, 2.0, 3.8, 0x78909c, 0.4, 1.0, 0);
+        group.add(basket, handle, item1, item2, legF);
+    } else if (type === 'watermelon') {
+        // 商店街・スーパー：転がる巨大スイカ
+        const body = createBox(5.6, 5.6, 5.6, 0x2e7d32, 0, 2.8, 0);
+        const stripe1 = createBox(5.8, 5.8, 1.2, 0x1b5e20, 0, 2.8, 1.4);
+        const stripe2 = createBox(5.8, 5.8, 1.2, 0x1b5e20, 0, 2.8, -1.4);
+        group.add(body, stripe1, stripe2);
+    } else if (type === 'yarn_ball') {
+        // 和室：転がる巨大毛糸玉
+        const ball = createBox(5.2, 5.2, 5.2, 0xec407a, 0, 2.6, 0);
+        const band1 = createBox(5.4, 1.4, 5.4, 0xf48fb1, 0, 2.6, 0);
+        const band2 = createBox(1.4, 5.4, 5.4, 0xad1457, 0, 2.6, 0);
+        group.add(ball, band1, band2);
+    }
+
+    // 向きに合わせて回転（デフォルトは+X方向向き）
+    if (dir < 0) {
+        group.rotation.y = Math.PI;
+    }
+    return group;
+}
+
+// 水路の足場：ヒノキの風呂桶 / 巨大な鯉
+function createWaterPlatformMesh(type, lengthTiles, dir) {
+    const group = new THREE.Group();
+    const width = lengthTiles * TILE_SIZE - 1.5;
+    if (type === 'hinoki') {
+        // ヒノキの風呂桶いかだ
+        const base = createBox(width, 1.6, 7.8, COLORS.hinoki, 0, 0.2, 0);
+        const rimF = createBox(width, 1.2, 0.8, 0xd7ccc8, 0, 1.4, 3.5);
+        const rimB = createBox(width, 1.2, 0.8, 0xd7ccc8, 0, 1.4, -3.5);
+        const rimL = createBox(0.8, 1.2, 7.8, 0xd7ccc8, -width/2 + 0.4, 1.4, 0);
+        const rimR = createBox(0.8, 1.2, 7.8, 0xd7ccc8, width/2 - 0.4, 1.4, 0);
+        group.add(base, rimF, rimB, rimL, rimR);
+    } else {
+        // 巨大な錦鯉
+        const body = createBox(width * 0.85, 2.2, 6.2, 0xffffff, 0, 0.2, 0);
+        const spot1 = createBox(width * 0.35, 2.3, 4.5, 0xe53935, width * 0.15, 0.25, 0);
+        const spot2 = createBox(width * 0.25, 2.3, 4.0, 0x212121, -width * 0.2, 0.25, 0.4);
+        const tail = createBox(2.5, 3.2, 1.2, 0xff7043, -width * 0.48, 0.5, 0);
+        group.add(body, spot1, spot2, tail);
+        if (dir < 0) group.rotation.y = Math.PI;
+    }
+    return group;
+}
+
+// --- 4. メインゲームエンジン ---
+class Game {
+    constructor() {
+        this.container = document.getElementById('canvas-wrapper');
+        this.scene = new THREE.Scene();
+        this.scene.background = new THREE.Color(0x87CEEB);
+        this.scene.fog = new THREE.Fog(0x87CEEB, 120, 260);
+
+        // カメラ（クォータービュー風の斜め見下ろし）
+        this.camera = new THREE.PerspectiveCamera(42, window.innerWidth / window.innerHeight, 1, 500);
+        
+        // レンダラー
+        this.renderer = new THREE.WebGLRenderer({ antialias: true });
+        this.renderer.setSize(window.innerWidth, window.innerHeight);
+        this.renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
+        this.renderer.shadowMap.enabled = true;
+        this.renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+        this.container.appendChild(this.renderer.domElement);
+
+        // ライティング
+        const ambientLight = new THREE.AmbientLight(0xffffff, 0.65);
+        this.scene.add(ambientLight);
+
+        this.dirLight = new THREE.DirectionalLight(0xfffde7, 0.75);
+        this.dirLight.position.set(60, 120, 50);
+        this.dirLight.castShadow = true;
+        this.dirLight.shadow.mapSize.width = 2048;
+        this.dirLight.shadow.mapSize.height = 2048;
+        this.dirLight.shadow.camera.near = 10;
+        this.dirLight.shadow.camera.far = 300;
+        const d = 95;
+        this.dirLight.shadow.camera.left = -d;
+        this.dirLight.shadow.camera.right = d;
+        this.dirLight.shadow.camera.top = d;
+        this.dirLight.shadow.camera.bottom = -d;
+        this.scene.add(this.dirLight);
+        this.scene.add(this.dirLight.target);
+
+        // ゲーム状態
+        this.state = 'TITLE'; // TITLE, PLAYING, GAMEOVER
+        this.lanes = new Map();
+        this.maxGeneratedRow = -6;
+        this.minKeptRow = -6;
+
+        // プレイヤー状態
+        this.playerMesh = createGrandpaMesh();
+        this.scene.add(this.playerMesh);
+
+        this.gridX = 0;
+        this.gridZ = 0;
+        this.exactX = 0; // 丸太（風呂桶）に乗っている時の連続X座標
+        this.maxRowReached = 0;
+        this.moneyCount = 0;
+        this.highScore = parseInt(localStorage.getItem('hagane_nenkin_highscore') || '0', 10);
+
+        // ジャンプアニメーション用
+        this.isHopping = false;
+        this.hopProgress = 0;
+        this.hopStartX = 0;
+        this.hopStartZ = 0;
+        this.hopTargetX = 0;
+        this.hopTargetZ = 0;
+        this.targetRotationY = 0;
+
+        // 後退制限用の基準行（請求書による自動ゲームオーバーはなし）
+        this.minAllowedRow = -4;
+
+        // カメラ追従座標
+        this.camZ = 0;
+        this.camX = 0;
+
+        this.clock = new THREE.Clock();
+        this.setupEvents();
+        this.resetWorld();
+        this.updateHUD();
+    }
+
+    resetWorld() {
+        // 既存レーンの削除
+        for (const lane of this.lanes.values()) {
+            this.scene.remove(lane.group);
+        }
+        this.lanes.clear();
+
+        this.maxGeneratedRow = -6;
+        this.minKeptRow = -6;
+
+        // 初期レーン生成（スタート地点周辺は安全な草原）
+        for (let r = -6; r <= 26; r++) {
+            this.generateLane(r);
+        }
+
+        // プレイヤーリセット
+        this.gridX = 0;
+        this.gridZ = 0;
+        this.exactX = 0;
+        this.maxRowReached = 0;
+        this.moneyCount = 0;
+        this.isHopping = false;
+        this.hopProgress = 0;
+        this.targetRotationY = 0;
+
+        this.playerMesh.position.set(0, 0, 0);
+        this.playerMesh.rotation.set(0, 0, 0);
+        this.playerMesh.scale.set(1, 1, 1);
+
+        this.minAllowedRow = -4;
+        this.camZ = 0;
+        this.camX = 0;
+
+        this.updateCamera(1);
+    }
+
+    generateLane(rowIndex) {
+        if (this.lanes.has(rowIndex)) return;
+
+        const group = new THREE.Group();
+        group.position.z = -rowIndex * TILE_SIZE; // 奥（前進）が -Z 方向
+
+        // レーン種類の決定：公園(grass), 道路(road), 水路(water), 温泉(sento), 和室(tatami), 病院(hospital), 商店街(market)
+        let type = 'grass';
+        if (rowIndex <= 1) {
+            type = 'grass';
+        } else {
+            const rand = Math.random();
+            if (rand < 0.22) type = 'grass';
+            else if (rand < 0.42) type = 'road';
+            else if (rand < 0.56) type = 'water';
+            else if (rand < 0.68) type = 'sento';
+            else if (rand < 0.80) type = 'tatami';
+            else if (rand < 0.90) type = 'hospital';
+            else type = 'market';
+        }
+
+        const laneData = {
+            index: rowIndex,
+            type,
+            group,
+            obstacles: new Set(), // 静的障害物の通行不可X座標
+            money: null,          // { x, mesh, collected }
+            movers: [],           // 移動障害物・水路の足場
+            speed: 0,
+            dir: Math.random() < 0.5 ? 1 : -1
+        };
+
+        // 札束を空きマスに配置するヘルパー
+        const tryPlaceMoney = (prob) => {
+            if (rowIndex > 0 && Math.random() < prob) {
+                const mx = Math.floor(Math.random() * PLAYABLE_COLS) - HALF_COLS;
+                if (!laneData.obstacles.has(mx)) {
+                    const moneyMesh = createMoneyStackMesh();
+                    moneyMesh.position.x = mx * TILE_SIZE;
+                    group.add(moneyMesh);
+                    laneData.money = { x: mx, mesh: moneyMesh, collected: false };
+                }
+            }
+        };
+
+        // --- エリア別の地面・障害物生成 ---
+        if (type === 'grass') {
+            const color = rowIndex % 2 === 0 ? COLORS.grassLight : COLORS.grassDark;
+            const ground = createBox(TOTAL_COLS * TILE_SIZE, 2.0, TILE_SIZE, color, 0, -1.0, 0, false);
+            group.add(ground);
+
+            for (let x = -12; x <= 12; x++) {
+                if (Math.abs(x) > HALF_COLS) {
+                    const wall = createParkObstacleMesh('bonsai');
+                    wall.position.x = x * TILE_SIZE;
+                    group.add(wall);
+                    laneData.obstacles.add(x);
+                }
+            }
+
+            if (rowIndex !== 0 && rowIndex > -3) {
+                const obsTypes = ['bonsai', 'bench', 'gateball', 'teacup'];
+                const count = rowIndex < 0 ? 4 : Math.floor(Math.random() * 3) + 1;
+                for (let i = 0; i < count; i++) {
+                    const ox = Math.floor(Math.random() * PLAYABLE_COLS) - HALF_COLS;
+                    if (rowIndex === 1 && ox === 0) continue;
+                    if (!laneData.obstacles.has(ox)) {
+                        laneData.obstacles.add(ox);
+                        const oType = obsTypes[Math.floor(Math.random() * obsTypes.length)];
+                        const obsMesh = createParkObstacleMesh(oType);
+                        obsMesh.position.x = ox * TILE_SIZE;
+                        group.add(obsMesh);
+                    }
+                }
+            }
+            tryPlaceMoney(0.35);
+
+        } else if (type === 'tatami') {
+            // 和室・縁側エリア（畳の床＋こたつ・ちゃぶ台・猫・毛糸玉）
+            const ground = createBox(TOTAL_COLS * TILE_SIZE, 2.0, TILE_SIZE, COLORS.tatami, 0, -1.0, 0, false);
+            const borderF = createBox(TOTAL_COLS * TILE_SIZE, 2.05, 0.8, COLORS.tatamiBorder, 0, -1.0, TILE_SIZE * 0.46, false);
+            group.add(ground, borderF);
+
+            // 左右の壁は桐箪笥
+            for (let x = -12; x <= 12; x++) {
+                if (Math.abs(x) > HALF_COLS) {
+                    const wall = createTatamiObstacleMesh('chest');
+                    wall.position.x = x * TILE_SIZE;
+                    group.add(wall);
+                    laneData.obstacles.add(x);
+                }
+            }
+
+            // 畳の上の家具・猫
+            const obsTypes = ['kotatsu', 'chabudai', 'cat_cushion'];
+            const count = Math.floor(Math.random() * 2) + 1;
+            for (let i = 0; i < count; i++) {
+                const ox = Math.floor(Math.random() * PLAYABLE_COLS) - HALF_COLS;
+                if (!laneData.obstacles.has(ox)) {
+                    laneData.obstacles.add(ox);
+                    const oType = obsTypes[Math.floor(Math.random() * obsTypes.length)];
+                    const obsMesh = createTatamiObstacleMesh(oType);
+                    obsMesh.position.x = ox * TILE_SIZE;
+                    group.add(obsMesh);
+                }
+            }
+
+            // 転がる巨大毛糸玉（移動障害物）
+            const speedScale = 1 + Math.min(rowIndex / 80, 0.7);
+            laneData.speed = 22 * speedScale * laneData.dir;
+            const mesh = createVehicleMesh('yarn_ball', laneData.dir);
+            const startX = -100 + Math.random() * 80;
+            mesh.position.x = startX;
+            group.add(mesh);
+            laneData.movers.push({ mesh, x: startX, width: 5.0 });
+
+            tryPlaceMoney(0.35);
+
+        } else if (type === 'road') {
+            const road = createBox(TOTAL_COLS * TILE_SIZE, 1.8, TILE_SIZE, COLORS.road, 0, -1.1, 0, false);
+            group.add(road);
+
+            for (let x = -11; x <= 11; x += 2) {
+                const line = createBox(4.5, 0.1, 0.8, COLORS.roadLine, x * TILE_SIZE, -0.15, TILE_SIZE * 0.46, false);
+                group.add(line);
+            }
+
+            const vTypes = ['senior_car', 'granny_cart', 'care_van', 'roomba'];
+            const vType = vTypes[Math.floor(Math.random() * vTypes.length)];
+            const speedScale = 1 + Math.min(rowIndex / 80, 0.8);
+            
+            let baseSpeed = 24;
+            let hitWidth = 7.5;
+            let count = 2;
+            if (vType === 'senior_car') { baseSpeed = 34 * speedScale; hitWidth = 7.5; count = 2; }
+            if (vType === 'granny_cart') { baseSpeed = 16 * speedScale; hitWidth = 6.0; count = 3; }
+            if (vType === 'care_van') { baseSpeed = 28 * speedScale; hitWidth = 14.5; count = 2; }
+            if (vType === 'roomba') { baseSpeed = 45 * speedScale; hitWidth = 6.0; count = 2; }
+
+            laneData.speed = baseSpeed * laneData.dir;
+            const span = (TOTAL_COLS * TILE_SIZE) / count;
+
+            for (let i = 0; i < count; i++) {
+                const mesh = createVehicleMesh(vType, laneData.dir);
+                const startX = -120 + i * span + (Math.random() * 15);
+                mesh.position.x = startX;
+                group.add(mesh);
+                laneData.movers.push({ mesh, x: startX, width: hitWidth });
+            }
+            tryPlaceMoney(0.25);
+
+        } else if (type === 'sento') {
+            // 温泉・銭湯エリア（水色タイル床＋ケロリン桶・巨大アヒル・暴走マッサージチェア）
+            const tileColor = rowIndex % 2 === 0 ? COLORS.sentoTileLight : COLORS.sentoTileDark;
+            const ground = createBox(TOTAL_COLS * TILE_SIZE, 1.8, TILE_SIZE, tileColor, 0, -1.1, 0, false);
+            group.add(ground);
+
+            // タイル目地ライン
+            for (let x = -11; x <= 11; x++) {
+                const grout = createBox(0.3, 0.1, TILE_SIZE, 0xffffff, x * TILE_SIZE + 5, -0.15, 0, false);
+                group.add(grout);
+            }
+
+            const sTypes = ['sento_bucket', 'rubber_duck', 'massage_chair'];
+            const sType = sTypes[Math.floor(Math.random() * sTypes.length)];
+            const speedScale = 1 + Math.min(rowIndex / 80, 0.75);
+
+            let baseSpeed = 28 * speedScale;
+            let hitWidth = 5.5;
+            let count = 3;
+            if (sType === 'massage_chair') { baseSpeed = 20 * speedScale; hitWidth = 7.0; count = 2; }
+            if (sType === 'rubber_duck') { baseSpeed = 32 * speedScale; hitWidth = 5.4; count = 2; }
+
+            laneData.speed = baseSpeed * laneData.dir;
+            const span = (TOTAL_COLS * TILE_SIZE) / count;
+
+            for (let i = 0; i < count; i++) {
+                const mesh = createVehicleMesh(sType, laneData.dir);
+                const startX = -120 + i * span + (Math.random() * 15);
+                mesh.position.x = startX;
+                group.add(mesh);
+                laneData.movers.push({ mesh, x: startX, width: hitWidth });
+            }
+            tryPlaceMoney(0.30);
+
+        } else if (type === 'hospital') {
+            // 病院・健康診断エリア（清潔な白床＋高速車椅子・看護師ワゴン・点滴スタンド）
+            const ground = createBox(TOTAL_COLS * TILE_SIZE, 1.8, TILE_SIZE, COLORS.hospitalTile, 0, -1.1, 0, false);
+            const line = createBox(TOTAL_COLS * TILE_SIZE, 0.1, 1.0, COLORS.hospitalLine, 0, -0.15, 0, false);
+            group.add(ground, line);
+
+            const hTypes = ['wheelchair', 'nurse_cart', 'iv_stand'];
+            const hType = hTypes[Math.floor(Math.random() * hTypes.length)];
+            const speedScale = 1 + Math.min(rowIndex / 75, 0.85);
+
+            let baseSpeed = 30 * speedScale;
+            let hitWidth = 5.0;
+            let count = 2;
+            if (hType === 'wheelchair') { baseSpeed = 38 * speedScale; hitWidth = 5.0; count = 2; }
+            if (hType === 'nurse_cart') { baseSpeed = 26 * speedScale; hitWidth = 7.2; count = 2; }
+            if (hType === 'iv_stand') { baseSpeed = 22 * speedScale; hitWidth = 4.2; count = 3; }
+
+            laneData.speed = baseSpeed * laneData.dir;
+            const span = (TOTAL_COLS * TILE_SIZE) / count;
+
+            for (let i = 0; i < count; i++) {
+                const mesh = createVehicleMesh(hType, laneData.dir);
+                const startX = -120 + i * span + (Math.random() * 15);
+                mesh.position.x = startX;
+                group.add(mesh);
+                laneData.movers.push({ mesh, x: startX, width: hitWidth });
+            }
+            tryPlaceMoney(0.30);
+
+        } else if (type === 'market') {
+            // 商店街・スーパーエリア（オレンジ床＋特売ショッピングカート・転がる巨大スイカ）
+            const ground = createBox(TOTAL_COLS * TILE_SIZE, 1.8, TILE_SIZE, COLORS.marketTile, 0, -1.1, 0, false);
+            const border = createBox(TOTAL_COLS * TILE_SIZE, 0.1, 0.8, COLORS.marketBorder, 0, -0.15, TILE_SIZE * 0.46, false);
+            group.add(ground, border);
+
+            const mTypes = ['shopping_cart', 'watermelon'];
+            const mType = mTypes[Math.floor(Math.random() * mTypes.length)];
+            const speedScale = 1 + Math.min(rowIndex / 80, 0.8);
+
+            const baseSpeed = (mType === 'watermelon' ? 36 : 25) * speedScale;
+            const hitWidth = mType === 'watermelon' ? 5.4 : 6.2;
+            const count = mType === 'watermelon' ? 3 : 2;
+
+            laneData.speed = baseSpeed * laneData.dir;
+            const span = (TOTAL_COLS * TILE_SIZE) / count;
+
+            for (let i = 0; i < count; i++) {
+                const mesh = createVehicleMesh(mType, laneData.dir);
+                const startX = -120 + i * span + (Math.random() * 15);
+                mesh.position.x = startX;
+                group.add(mesh);
+                laneData.movers.push({ mesh, x: startX, width: hitWidth });
+            }
+            tryPlaceMoney(0.35);
+
+        } else if (type === 'water') {
+            const water = createBox(TOTAL_COLS * TILE_SIZE, 1.5, TILE_SIZE, COLORS.water, 0, -1.4, 0, false);
+            group.add(water);
+
+            const prevLane = this.lanes.get(rowIndex - 1);
+            if (prevLane && prevLane.type === 'water') {
+                laneData.dir = -prevLane.dir;
+            }
+
+            const pType = Math.random() < 0.55 ? 'hinoki' : 'koi';
+            const speedScale = 1 + Math.min(rowIndex / 90, 0.7);
+            laneData.speed = (18 + Math.random() * 10) * speedScale * laneData.dir;
+
+            const count = 3;
+            const span = (TOTAL_COLS * TILE_SIZE) / count;
+            for (let i = 0; i < count; i++) {
+                const lenTiles = pType === 'hinoki' ? 3 : 2;
+                const mesh = createWaterPlatformMesh(pType, lenTiles, laneData.dir);
+                const startX = -120 + i * span + (Math.random() * 10);
+                mesh.position.x = startX;
+                group.add(mesh);
+                laneData.movers.push({ mesh, x: startX, width: lenTiles * TILE_SIZE - 1.5 });
+            }
+        }
+
+        this.scene.add(group);
+        this.lanes.set(rowIndex, laneData);
+        if (rowIndex > this.maxGeneratedRow) {
+            this.maxGeneratedRow = rowIndex;
+        }
+    }
+
+    startGame() {
+        sound.init();
+        if (this.state === 'GAMEOVER') {
+            this.resetWorld();
+        }
+        this.state = 'PLAYING';
+        document.getElementById('title-screen').classList.add('hidden');
+        document.getElementById('gameover-screen').classList.add('hidden');
+        document.getElementById('hud').classList.remove('hidden');
+        document.getElementById('mobile-controls').classList.remove('hidden');
+        this.updateHUD();
+    }
+
+    move(dx, dz) {
+        if (this.state !== 'PLAYING') return;
+        if (this.isHopping) return;
+
+        // 現在のX座標をグリッドにスナップ（水路の足場から陸に上がる時用）
+        const currentSnappedX = Math.round(this.exactX / TILE_SIZE);
+        const targetX = currentSnappedX + dx;
+        const targetZ = this.gridZ + dz;
+
+        // 左右のプレイエリア制限
+        if (targetX < -HALF_COLS || targetX > HALF_COLS) return;
+        // 画面外への過度な後退制限（最高到達点から4マス後ろまで戻れる）
+        if (targetZ < this.minAllowedRow) return;
+
+        // 移動先のレーンを取得して静的障害物判定
+        const targetLane = this.lanes.get(targetZ);
+        if (targetLane && targetLane.obstacles.has(targetX)) {
+            this.setDirection(dx, dz);
+            return;
+        }
+
+        // ジャンプ開始
+        this.setDirection(dx, dz);
+        this.isHopping = true;
+        this.hopProgress = 0;
+        this.hopStartX = this.exactX;
+        this.hopStartZ = this.gridZ * TILE_SIZE;
+        this.hopTargetX = targetX * TILE_SIZE;
+        this.hopTargetZ = targetZ * TILE_SIZE;
+
+        this.gridX = targetX;
+        this.gridZ = targetZ;
+
+        sound.playJump();
+
+        // 先のレーンを生成＆古いレーンを削除
+        while (this.maxGeneratedRow < this.gridZ + 26) {
+            this.generateLane(this.maxGeneratedRow + 1);
+        }
+        while (this.minKeptRow < this.gridZ - 12) {
+            const old = this.lanes.get(this.minKeptRow);
+            if (old) {
+                this.scene.remove(old.group);
+                this.lanes.delete(this.minKeptRow);
+            }
+            this.minKeptRow++;
+        }
+    }
+
+    setDirection(dx, dz) {
+        if (dz > 0) this.targetRotationY = Math.PI;      // 前進 (-Z)
+        else if (dz < 0) this.targetRotationY = 0;       // 後退 (+Z)
+        else if (dx < 0) this.targetRotationY = -Math.PI / 2; // 左 (-X)
+        else if (dx > 0) this.targetRotationY = Math.PI / 2;  // 右 (+X)
+    }
+
+    triggerGameOver(causeType = 'crash') {
+        if (this.state === 'GAMEOVER') return;
+        this.state = 'GAMEOVER';
+
+        if (causeType === 'splash') {
+            sound.playSplash();
+            this.playerMesh.position.y = -3.0;
+        } else {
+            sound.playCrash();
+            // ぺちゃんこ演出
+            this.playerMesh.scale.set(1.4, 0.2, 1.4);
+        }
+        setTimeout(() => sound.playGameOver(), 250);
+
+        const totalScore = this.maxRowReached * 10 + this.moneyCount * 50;
+        let isNewRecord = false;
+        if (totalScore > this.highScore) {
+            this.highScore = totalScore;
+            localStorage.setItem('hagane_nenkin_highscore', this.highScore.toString());
+            isNewRecord = true;
+        }
+
+        document.getElementById('mobile-controls').classList.add('hidden');
+        document.getElementById('final-steps').textContent = this.maxRowReached;
+        document.getElementById('final-money').textContent = this.moneyCount;
+        document.getElementById('final-score').textContent = totalScore;
+
+        const badge = document.getElementById('new-record-badge');
+        if (isNewRecord && totalScore > 0) {
+            badge.classList.remove('hidden');
+        } else {
+            badge.classList.add('hidden');
+        }
+
+        setTimeout(() => {
+            document.getElementById('gameover-screen').classList.remove('hidden');
+        }, 450);
+    }
+
+    updateHUD() {
+        document.getElementById('hud-steps').textContent = this.maxRowReached;
+        document.getElementById('hud-money').textContent = this.moneyCount;
+        const currentScore = this.maxRowReached * 10 + this.moneyCount * 50;
+        document.getElementById('hud-highscore').textContent = Math.max(this.highScore, currentScore);
+    }
+
+    updateCamera(dt) {
+        // 目標位置（プレイヤーの少し先を見るクォータービュー）
+        const targetCamZ = -this.gridZ * TILE_SIZE;
+        const targetCamX = this.exactX * 0.45;
+
+        this.camZ += (targetCamZ - this.camZ) * Math.min(1, dt * 6);
+        this.camX += (targetCamX - this.camX) * Math.min(1, dt * 6);
+
+        // 斜め見下ろし視点（右後ろ上から左前下を見下ろすCrossy Road風アングル）
+        this.camera.position.set(this.camX + 36, 62, this.camZ + 52);
+        this.camera.lookAt(this.camX, 0, this.camZ - 14);
+
+        // 平行光源もプレイヤーに追従させて影を維持
+        this.dirLight.position.set(this.camX + 60, 120, this.camZ + 50);
+        this.dirLight.target.position.set(this.camX, 0, this.camZ);
+    }
+
+    update(dt) {
+        const time = this.clock.getElapsedTime();
+
+        // 1. レーン内の動的オブジェクト更新（タイトル画面でも動かす）
+        for (const lane of this.lanes.values()) {
+            // 札束の回転＆ふわふわアニメーション
+            if (lane.money && !lane.money.collected) {
+                lane.money.mesh.rotation.y = time * 2.5;
+                lane.money.mesh.position.y = Math.sin(time * 4) * 0.6;
+            }
+
+            // 移動障害物や水路足場の移動
+            if (lane.movers.length > 0) {
+                const limit = 130;
+                for (const m of lane.movers) {
+                    m.x += lane.speed * dt;
+                    if (lane.dir > 0 && m.x > limit) m.x = -limit;
+                    if (lane.dir < 0 && m.x < -limit) m.x = limit;
+                    m.mesh.position.x = m.x;
+                }
+            }
+        }
+
+        if (this.state !== 'PLAYING') {
+            this.updateCamera(dt);
+            return;
+        }
+
+        // 2. プレイヤーのジャンプ補間
+        if (this.isHopping) {
+            this.hopProgress += dt * 7.5; // ジャンプ速度
+            if (this.hopProgress >= 1) {
+                this.hopProgress = 1;
+                this.isHopping = false;
+            }
+            const t = this.hopProgress;
+            this.exactX = this.hopStartX + (this.hopTargetX - this.hopStartX) * t;
+            const currentWorldZ = -(this.hopStartZ + (this.hopTargetZ - this.hopStartZ) * t);
+            const jumpY = Math.sin(t * Math.PI) * 4.5;
+
+            this.playerMesh.position.set(this.exactX, jumpY, currentWorldZ);
+
+            // ジャンプ完了時の着地判定
+            if (!this.isHopping) {
+                if (this.gridZ > this.maxRowReached) {
+                    this.maxRowReached = this.gridZ;
+                    this.minAllowedRow = Math.max(-4, this.maxRowReached - 4);
+                    this.updateHUD();
+                }
+            }
+        }
+
+        // 向きのスムーズな回転
+        this.playerMesh.rotation.y = this.targetRotationY;
+
+        // 3. 現在いるレーンでの判定（着地後＆移動中）
+        const currentLane = this.lanes.get(this.gridZ);
+        if (currentLane) {
+            // 札束の獲得判定
+            if (currentLane.money && !currentLane.money.collected) {
+                const dist = Math.abs(this.exactX - currentLane.money.x * TILE_SIZE);
+                if (dist < 5.5) {
+                    currentLane.money.collected = true;
+                    currentLane.money.mesh.visible = false;
+                    this.moneyCount += 1;
+                    sound.playMoney();
+                    this.updateHUD();
+                }
+            }
+
+            // 移動障害物との衝突判定（水路以外の全エリア共通）
+            if (currentLane.type !== 'water' && currentLane.movers.length > 0) {
+                for (const m of currentLane.movers) {
+                    const hitDist = (m.width * 0.5) + 2.2;
+                    if (Math.abs(this.exactX - m.x) < hitDist) {
+                        this.triggerGameOver('crash');
+                        return;
+                    }
+                }
+            }
+
+            // 水路の足場（風呂桶・鯉）判定（ジャンプ着地時）
+            if (currentLane.type === 'water' && !this.isHopping) {
+                let onPlatform = false;
+                for (const m of currentLane.movers) {
+                    if (Math.abs(this.exactX - m.x) < m.width * 0.52) {
+                        onPlatform = true;
+                        // 足場と一緒に流れる
+                        this.exactX += currentLane.speed * dt;
+                        this.playerMesh.position.x = this.exactX;
+                        break;
+                    }
+                }
+                if (!onPlatform) {
+                    this.triggerGameOver('splash');
+                    return;
+                }
+                // 画面端まで流されたらゲームオーバー
+                if (Math.abs(this.exactX) > (HALF_COLS + 0.6) * TILE_SIZE) {
+                    this.triggerGameOver('splash');
+                    return;
+                }
+            }
+        }
+
+        this.updateCamera(dt);
+    }
+
+    render() {
+        this.renderer.render(this.scene, this.camera);
+    }
+
+    setupEvents() {
+        // リサイズ対応
+        window.addEventListener('resize', () => {
+            this.camera.aspect = window.innerWidth / window.innerHeight;
+            this.camera.updateProjectionMatrix();
+            this.renderer.setSize(window.innerWidth, window.innerHeight);
+        });
+
+        // キーボード操作
+        window.addEventListener('keydown', (e) => {
+            if (['ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight', 'Space'].includes(e.code)) {
+                e.preventDefault();
+            }
+            if (this.state === 'TITLE' || this.state === 'GAMEOVER') {
+                if (e.code === 'Space' || e.code === 'Enter') {
+                    this.startGame();
+                }
+                return;
+            }
+
+            if (e.code === 'ArrowUp' || e.code === 'KeyW') this.move(0, 1);
+            if (e.code === 'ArrowDown' || e.code === 'KeyS') this.move(0, -1);
+            if (e.code === 'ArrowLeft' || e.code === 'KeyA') this.move(-1, 0);
+            if (e.code === 'ArrowRight' || e.code === 'KeyD') this.move(1, 0);
+        });
+
+        // タッチ・スワイプ操作
+        let touchStartX = 0;
+        let touchStartY = 0;
+        this.renderer.domElement.addEventListener('touchstart', (e) => {
+            if (e.touches.length > 0) {
+                touchStartX = e.touches[0].clientX;
+                touchStartY = e.touches[0].clientY;
+            }
+        }, { passive: true });
+
+        this.renderer.domElement.addEventListener('touchend', (e) => {
+            if (this.state !== 'PLAYING') return;
+            if (e.changedTouches.length > 0) {
+                const dx = e.changedTouches[0].clientX - touchStartX;
+                const dy = e.changedTouches[0].clientY - touchStartY;
+                if (Math.abs(dx) < 20 && Math.abs(dy) < 20) {
+                    // タップは前進
+                    this.move(0, 1);
+                } else if (Math.abs(dx) > Math.abs(dy)) {
+                    this.move(dx > 0 ? 1 : -1, 0);
+                } else {
+                    this.move(0, dy < 0 ? 1 : -1);
+                }
+            }
+        }, { passive: true });
+
+        // 十字キーボタン
+        const bindBtn = (id, dx, dz) => {
+            const el = document.getElementById(id);
+            el.addEventListener('pointerdown', (e) => {
+                e.preventDefault();
+                this.move(dx, dz);
+            });
+        };
+        bindBtn('btn-up', 0, 1);
+        bindBtn('btn-down', 0, -1);
+        bindBtn('btn-left', -1, 0);
+        bindBtn('btn-right', 1, 0);
+
+        // UIボタン
+        document.getElementById('start-btn').addEventListener('click', () => this.startGame());
+        document.getElementById('retry-btn').addEventListener('click', () => this.startGame());
+        document.getElementById('sound-toggle').addEventListener('click', () => {
+            const isOn = sound.toggle();
+            document.getElementById('sound-icon').textContent = isOn ? '🔊' : '🔇';
+        });
+    }
+}
+
+// --- 5. アプリケーション起動 ---
+window.onload = function() {
+    const game = new Game();
+    function animate() {
+        requestAnimationFrame(animate);
+        const dt = Math.min(game.clock.getDelta(), 0.1);
+        game.update(dt);
+        game.render();
+    }
+    animate();
+};
+</script>
+</body>
+</html>
